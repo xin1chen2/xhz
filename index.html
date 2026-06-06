@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>汉字消消乐 - 快乐识字</title>
+    <!-- 引入书法字体 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.1.0/style.css" />
+    <style>
+        :root {
+            --bg-color: #f7f9fc;
+            --primary-pink: #ff8fab;
+            --accent-blue: #72efdd;
+            --mizige-red: #ffcfd2;
+            --text-dark: #333;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-color);
+            font-family: "LXGW WenKai Screen", sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            user-select: none;
+        }
+
+        /* 顶部标题栏 */
+        .header {
+            width: 100%;
+            padding: 20px 0;
+            background: white;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            text-align: center;
+            border-bottom-left-radius: 30px;
+            border-bottom-right-radius: 30px;
+            z-index: 100;
+        }
+        h1 { margin: 0; color: var(--primary-pink); font-size: 26px; letter-spacing: 2px; }
+        #progress { margin-top: 8px; color: #888; font-size: 14px; }
+
+        /* 游戏网格布局 */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 25px 15px;
+            width: 95%;
+            max-width: 800px;
+            padding: 30px 10px 100px; /* 底部留白给导航 */
+        }
+
+        /* 汉字卡片容器 */
+        .card-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* 拼音：位于米字格外侧上方 */
+        .pinyin-outer {
+            font-size: 16px;
+            color: var(--primary-pink);
+            font-weight: bold;
+            margin-bottom: 6px; /* 与方块的间距 */
+            height: 20px;
+            text-shadow: 1px 1px 0px white;
+        }
+
+        /* 米字格方块 */
+        .mizige {
+            width: 80px;
+            height: 80px;
+            background: #fff;
+            border: 2px solid var(--mizige-red);
+            border-radius: 12px;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 50px;
+            color: var(--text-dark);
+            cursor: pointer;
+            box-shadow: 0 5px 0 var(--mizige-red);
+            /* 米字格辅助线 */
+            background-image: 
+                linear-gradient(to right, transparent 49%, var(--mizige-red) 50%, transparent 51%),
+                linear-gradient(to bottom, transparent 49%, var(--mizige-red) 50%, transparent 51%),
+                linear-gradient(45deg, transparent 49.5%, var(--mizige-red) 50%, transparent 50.5%),
+                linear-gradient(-45deg, transparent 49.5%, var(--mizige-red) 50%, transparent 50.5%);
+            background-size: 100% 100%;
+        }
+
+        .mizige:active { transform: translateY(3px); box-shadow: none; }
+
+        /* 正在点读时的状态 */
+        .listening {
+            border-color: var(--accent-blue) !important;
+            box-shadow: 0 0 20px var(--accent-blue) !important;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        /* 消失动画 */
+        .vanish { transform: scale(0) rotate(20deg); opacity: 0; }
+
+        /* 底部提示栏 */
+        .footer {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            background: white;
+            padding: 15px 0;
+            text-align: center;
+            box-shadow: 0 -4px 10px rgba(0,0,0,0.03);
+            border-top-left-radius: 25px;
+            border-top-right-radius: 25px;
+        }
+        #hint-text { font-size: 16px; color: #666; }
+
+        /* 抖动动画 */
+        .shake { animation: shake 0.4s; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px); }
+            75% { transform: translateX(8px); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>汉字消消乐</h1>
+    <div id="progress">学习进度: 0 / 90</div>
+</div>
+
+<div id="game-board"></div>
+
+<div class="footer">
+    <div id="hint-text">点击汉字块，大声读出来吧！</div>
+</div>
+
+<script>
+    // 90个汉字数据（固定不变）
+    const DATA = [
+        {c:"一",p:"yī"},{c:"二",p:"èr"},{c:"三",p:"sān"},{c:"四",p:"sì"},{c:"五",p:"wǔ"},{c:"六",p:"liù"},{c:"七",p:"qī"},{c:"八",p:"bā"},{c:"九",p:"jiǔ"},{c:"十",p:"shí"},
+        {c:"山",p:"shān"},{c:"木",p:"mù"},{c:"寸",p:"cùn"},{c:"村",p:"cūn"},{c:"人",p:"rén"},{c:"大",p:"dà"},{c:"天",p:"tiān"},{c:"地",p:"dì"},{c:"我",p:"wǒ"},{c:"今",p:"jīn"},
+        {c:"年",p:"nián"},{c:"你",p:"nǐ"},{c:"也",p:"yě"},{c:"他",p:"tā"},{c:"了",p:"le"},{c:"子",p:"zǐ"},{c:"字",p:"zì"},{c:"学",p:"xué"},{c:"入",p:"rù"},{c:"门",p:"mén"},
+        {c:"们",p:"men"},{c:"日",p:"rì"},{c:"月",p:"yuè"},{c:"火",p:"huǒ"},{c:"水",p:"shuǐ"},{c:"川",p:"chuān"},{c:"雨",p:"yǔ"},
+        {c:"父",p:"fù"},{c:"母",p:"mǔ"},{c:"来",p:"lái"},{c:"去",p:"qù"},{c:"森",p:"sēn"},{c:"林",p:"lín"},{c:"上",p:"shàng"},{c:"下",p:"xià"},{c:"教",p:"jiào"},{c:"室",p:"shì"},
+        {c:"宝",p:"bǎo"},{c:"贝",p:"bèi"},{c:"婴",p:"yīng"},{c:"儿",p:"ér"},{c:"樱",p:"yīng"},{c:"花",p:"huā"},{c:"本",p:"běn"},{c:"丁",p:"dīng"},{c:"町",p:"dīng"},{c:"番",p:"fān"},
+        {c:"号",p:"hào"},{c:"神",p:"shén"},{c:"社",p:"shè"},{c:"农",p:"nóng"},{c:"园",p:"yuán"},{c:"万",p:"wàn"},{c:"什",p:"shén"},{c:"么",p:"me"},
+        {c:"春",p:"chūn"},{c:"夏",p:"xià"},{c:"秋",p:"qiū"},{c:"冬",p:"dōng"},{c:"米",p:"mǐ"},{c:"瓜",p:"guā"},{c:"苗",p:"miáo"},{c:"心",p:"xīn"},{c:"中",p:"zhōng"},{c:"深",p:"shēn"},
+        {c:"浅",p:"qiǎn"},{c:"组",p:"zǔ"},{c:"鸟",p:"niǎo"},{c:"鸣",p:"míng"},{c:"休",p:"息"},{c:"古",p:"gǔ"},{c:"画",p:"huà"},{c:"左",p:"zuǒ"},{c:"右",p:"yòu"},
+        {c:"羽",p:"毛"},{c:"没",p:"yǒu"},{c:"鹅",p:"é"}
+    ];
+
+    let clearedSet = new Set(JSON.parse(localStorage.getItem('hanzi_90_progress')) || []);
+    let isSpeaking = false;
+    let audioCtx = null;
+
+    // 初始化音频上下文（用于播放悦耳音效）
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+    }
+
+    // 播放悦耳的成功音效（上升音阶）
+    function playSuccessTone() {
+        const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+        notes.forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0, audioCtx.currentTime + i * 0.1);
+            gain.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + i * 0.1 + 0.05);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + i * 0.1 + 0.2);
+            osc.start(audioCtx.currentTime + i * 0.1);
+            osc.stop(audioCtx.currentTime + i * 0.1 + 0.2);
+        });
+    }
+
+    function render() {
+        const board = document.getElementById('game-board');
+        board.innerHTML = '';
+        DATA.forEach(item => {
+            if (clearedSet.has(item.c)) return;
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'card-wrapper';
+            
+            wrapper.innerHTML = `
+                <div class="pinyin-outer">${item.p}</div>
+                <div class="mizige">${item.c}</div>
+            `;
+
+            // 针对 Mac Chrome 兼容性改进：
+            // 使用 mousedown 并在该手势内直接创建 SpeechRecognition 实例
+            const mizige = wrapper.querySelector('.mizige');
+            mizige.onmousedown = (e) => {
+                initAudio(); // 激活音频上下文
+                handleListen(item.c, mizige, wrapper);
+            };
+
+            board.appendChild(wrapper);
+        });
+        document.getElementById('progress').innerText = `学习进度: ${clearedSet.size} / 90`;
+    }
+
+    function handleListen(char, el, wrapper) {
+        if (isSpeaking) return;
+
+        const SpeechClass = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechClass) {
+            alert("您的浏览器不支持语音识别，请尝试 Safari 或 Chrome");
+            return;
+        }
+
+        const rec = new SpeechClass();
+        rec.lang = 'zh-CN';
+        isSpeaking = true;
+        el.classList.add('listening');
+        document.getElementById('hint-text').innerText = "正在听... 请读出: " + char;
+
+        rec.onstart = () => console.log("麦克风启动成功");
+
+        rec.onresult = (event) => {
+            const result = event.results[0][0].transcript;
+            console.log("识别到内容:", result);
+
+            if (result.includes(char)) {
+                // 成功逻辑
+                playSuccessTone();
+                wrapper.classList.add('vanish');
+                setTimeout(() => {
+                    clearedSet.add(char);
+                    localStorage.setItem('hanzi_90_progress', JSON.stringify([...clearedSet]));
+                    render();
+                }, 400);
+            } else {
+                // 失败逻辑
+                el.classList.add('shake');
+                setTimeout(() => el.classList.remove('shake'), 400);
+                document.getElementById('hint-text').innerText = "没听清，再试一次吧";
+            }
+        };
+
+        rec.onerror = (e) => console.log("识别错误:", e.error);
+        
+        rec.onend = () => {
+            isSpeaking = false;
+            el.classList.remove('listening');
+            document.getElementById('hint-text').innerText = "点击汉字块，大声读出来吧！";
+        };
+
+        try {
+            rec.start();
+        } catch (err) {
+            isSpeaking = false;
+            el.classList.remove('listening');
+        }
+    }
+
+    // 初始化加载
+    window.onload = render;
+</script>
+</body>
+</html>
